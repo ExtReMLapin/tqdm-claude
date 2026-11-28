@@ -129,8 +129,15 @@ mod adds a tool, `mcp__tqdm-claude__progress`:
   done at the end of the turn or on `done: true`.
 - Call it at each new step only: every call is a tool call.
 
-The tool's description tells every agent this, subagents included: nothing
-needs to be added to their prompts.
+A subagent is not given the protocol section (`prompt.compose` is not run for
+its prompt), and the tool's description alone did not make subagents report
+(seen with 0.4.0: none of them called it). So the mod does two things for
+them: the description is an order (call it first, at each step, and with
+`done: true` at the end), and on `agent.spawn` it appends one line to the
+brief, naming the tool and how to use it. That line is left out when the brief
+already names the tool, under `--bare`, and when the `agents` option is off.
+It is added there, not in a `tool.call` hook on `Agent`: a hook that rewrites
+that call's input makes the auto-mode classifier refuse the call.
 
 A subagent's commands are followed too: their bars (tqdm, `##progress`, any
 tool above) show on its row after its step, and under its track in the band,

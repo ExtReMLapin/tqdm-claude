@@ -50,7 +50,8 @@ makes every background task visible and makes failure loud.
   own summary), the tokens it has used, whether it is waiting, its elapsed
   time and how it ended.
 - **Where each agent is in its task**, in Claude Code's own tasks list: the mod
-  gives Claude a `progress` tool, and a subagent that reports its steps gets a
+  gives Claude a `progress` tool and asks each subagent, in one line added to
+  its brief, to report its steps; a subagent that does gets a
   bar after its text, followed by the bar of the command it runs:
   `◯ general-purpose  Dataset check ██░░░░░░ 1/4 Download · wikitext-103.tar 66%`.
   Claude Code's row stays as it is: only its text is extended. The main
@@ -131,6 +132,7 @@ says the same where organization policy keeps plugins out of the system prompt.
 | `$.agent.list()` | Mirrors the tasks list's subagents. |
 | `tool.call` (Bash, PowerShell from a subagent) | Follows a subagent's commands, shown on its row, not as tasks of their own. |
 | `$.tool.register`, `tool.call` (its `progress` tool) | Notes where the main conversation or a subagent is in its task. |
+| `agent.spawn` | Adds one line to a subagent's brief, asking it to report its steps with the `progress` tool. |
 | `ui.render` `AgentRow` | Adds the step and the command's bar after a subagent's text in the tasks list. |
 | `$.process.run` | Only for an output past 4 MiB: reads its last 64 KiB (`tail`, or PowerShell on Windows). |
 | `ui.render` `AbovePrompt` | Draws the band. |
@@ -196,6 +198,11 @@ What it **changes**:
   telling Claude to run long commands in the background, to keep their output
   unbuffered and to print `##progress` lines. Nothing else in the prompt is
   read or changed. It is not added under `--bare`.
+- **A subagent's brief** (`agent.spawn`): adds one line at its end, naming the
+  `progress` tool and asking the subagent to report its steps with it. The
+  rest of the brief is not read or changed, and nothing is kept. It is not
+  added under `--bare`, when the `agents` option is off, or when the brief
+  already names the tool.
 - **The screen** (`ui.render`): draws the band above the prompt, above any
   other plugin's band, and adds a summary after the hint line under the prompt,
   after any other plugin's. In the tasks list, adds a subagent's step after its

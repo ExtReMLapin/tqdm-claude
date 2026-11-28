@@ -64,10 +64,13 @@ const MAIN_TRACK = 'main'
 /** What a tasks-list row holds besides its text: its mark, the agent's type, its time and tokens. */
 const ROW_RESERVED_CELLS = 34
 
+// An order, not a hint: subagents read this and no other text about the tool (the protocol
+// section does not reach them), and a passive "call it when..." among hundreds of tools is never acted on.
 const PROGRESS_TOOL_DESCRIPTION = [
-  'Shows the person where you are in a task of several steps, live: on your row in the tasks list when you are a subagent, above the prompt otherwise.',
-  'Call it when you start each step of a task that takes several (step=2, total=5, label="Running the tests"), and with done=true when the task is finished.',
-  'Only at a new step, never in a loop or to poll: it costs a tool call. Skip it for a task of one or two quick steps.',
+  'Shows the person where you are in your task, live: on your row in the tasks list if you are a subagent, above the prompt otherwise.',
+  'Call this FIRST (step=1, with the total number of steps you plan and a label), then at the start of every new step (step=2, ...), and once with done=true when you are finished.',
+  'Skip it only if your whole task is one or two quick actions.',
+  'Only at a new step, never in a loop or to poll: it costs a tool call.',
   'It returns at once and changes nothing else.',
 ].join(' ')
 
@@ -80,6 +83,12 @@ const PROGRESS_TOOL_SCHEMA = {
     done: { type: 'boolean', description: 'True once the whole task is finished.' },
   },
 } as const
+
+/**
+ * Added to a subagent's brief: its prompt is built without `PROTOCOL_SECTION` (`prompt.compose` is
+ * never run for it), so this is the one place an instruction can reach it that it will act on.
+ */
+const SUBAGENT_INSTRUCTION = `Progress: call \`${PROGRESS_TOOL_NAME}\` (a directly callable tool, no search needed) at the start of each step of your work (step, total, label), and with done=true at the end. Skip it if your whole task is one or two quick actions.`
 
 const PROTOCOL_SECTION = {
   id: 'tqdm-claude:protocol',
@@ -219,6 +228,8 @@ async function claimForegroundOutputs($: EngineInterface, list: readonly Track[]
 /** The person's options, set as the module registers. */
 let notifyMode: NotifyMode = 'failures'
 let isFollowingAgents = true
+/** The main conversation runs with `--bare`: no text of ours in any prompt, a subagent's brief included. */
+let isBare = false
 
 /** The variables the charset is chosen from, read once per load (names must be literals). */
 async function loadEnv($: EngineInterface): Promise<CharsetEnv> {
@@ -778,6 +789,7 @@ export const register: Register = (on, options) => {
 
   notifyMode = options.notify === 'always' || options.notify === 'off' ? options.notify : 'failures'
   isFollowingAgents = options.agents !== false
+  isBare = false
 
   on('session.start', async ($, e, next) => {
     startTimers($)
@@ -833,8 +845,10 @@ export const register: Register = (on, options) => {
   on('prompt.compose', async ($, e, next) => {
     const composed = await next(e)
 
-    // `--bare` asks for the bare prompt: no section of a plugin's in it.
-    if (e.traits.includes('bare')) {
+    // `--bare` asks for the bare prompt: no section of a plugin's in it, nor a line in a subagent's brief.
+    isBare = e.traits.includes('bare')
+
+    if (isBare) {
       return composed
     }
 
@@ -905,6 +919,19 @@ export const register: Register = (on, options) => {
     await noteReport($, e.agentId, report.bar, report.isDone)
 
     return { result: 'Shown.' }
+  }).catch(($, e, next) => next(e))
+
+  // A subagent is not given `PROTOCOL_SECTION`, and the tool's description alone does not make it report
+  // (seen with 0.4.0): its brief gets one line. `agent.spawn` is the place for it: a `tool.call` hook that
+  // rewrites the `Agent` call's prompt makes the auto-mode classifier refuse the call.
+  on('agent.spawn', async ($, e, next) => {
+    if (!isFollowingAgents || isBare || e.prompt.includes(PROGRESS_TOOL_NAME)) {
+      return next(e)
+    }
+
+    return next({ ...e, prompt: `${e.prompt}
+
+${SUBAGENT_INSTRUCTION}` })
   }).catch(($, e, next) => next(e))
 
   // A subagent starting is the moment to begin polling the tasks list.

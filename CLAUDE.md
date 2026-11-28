@@ -73,9 +73,21 @@ watches; that folder is git-ignored and must never be committed).
   stops running. Subagent transcripts are named otherwise (not `b` + 8
   characters), so they are never claimed as a shell's output.
 - Tools a mod registers reach subagents too, with no permission prompt (seen
-  for subagents in auto mode, for the main conversation in manual mode): the
-  `progress` tool's description is the instruction, as subagents' prompts are
-  not ours to extend.
+  for subagents in auto mode, for the main conversation in manual mode). Their
+  prompt does not get our `prompt.compose` section (that hook runs once, for
+  the main conversation), and the tool's description alone never made one call
+  `progress` (0.4.0: zero calls in three long runs). Its description is an
+  order, and `agent.spawn` appends one line to the brief: `next({ ...e, prompt })`
+  works there and the subagent reads it.
+- Do not rewrite the `Agent` call's input in a `tool.call` hook: the engine
+  applies it, but in auto mode the classifier refuses the call (a hook changed
+  the input after its review). A tool call's result can be rewritten, but only
+  in the tool's own shape (`result.stdout` for Bash; `text` is not what the
+  model reads), and the model treats the added line as foreign.
+- To check a subagent change in the real engine: `claude -p --plugin-dir . --settings
+  '{"enabledPlugins":{"tqdm-claude@tqdm-claude":false}}' --output-format stream-json
+  --verbose`, then count the `progress` calls with a `parent_tool_use_id` in the stream.
+  Compare with the previous version's folder, as a control.
 - On Windows the engine spells paths with `\` whatever we joined them with:
   compare file names, not full paths (and make test fixtures use `\`).
 
