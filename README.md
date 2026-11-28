@@ -221,14 +221,15 @@ session state and are gone when the session ends.
 - Only the last 64 KiB of an output is parsed. Past 4 MiB, that end is read by
   a process; where none may run, the band shows a sweeping bar and says the log
   is too large.
-- Not compatible with [Code Mode](https://code.claude.com/docs/en/code-mode)
-  (experimental, off by default): Claude Code doesn't start Code Mode while a
-  mod watches tool calls, as this one does, and says so at startup. In Code
-  Mode, Claude runs no background shell for the band to follow anyway.
+- Works with [Code Mode](https://code.claude.com/docs/en/code-mode)
+  (experimental, off by default) on Claude Code 2.1.327 or later, which starts
+  it with a mod that watches tool calls (older versions refuse). In Code Mode
+  Claude runs no background shell, so the band follows its foreground commands
+  (checked on 2.1.332).
 - Progress hidden by a tool when its output is not a terminal can't be read:
   see the "to get progress in a log" column in [PROTOCOL.md](PROTOCOL.md).
 - Built on Claude Code's early-access function-hooks API, which may change
-  between releases. Needs Claude Code 2.1.302 or later (tested on 2.1.302 and 2.1.326).
+  between releases. Needs Claude Code 2.1.302 or later (tested on 2.1.302, 2.1.326 and 2.1.332).
 - Where an organization manages Claude Code, hooks on `prompt.compose` and
   `classic.Stop` run only for plugins it lists: there, Claude learns the
   protocol from the bundled skill instead, and a task ends on its notification

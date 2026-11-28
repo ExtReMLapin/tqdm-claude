@@ -131,8 +131,13 @@ let env: CharsetEnv | undefined
  */
 let tasksDir: string | undefined
 let sessionInfo: { id: string; cwd: string } | undefined
-/** Foreground calls waiting for their output file: the folder's files before each started. */
-const pendingForeground = new Map<string, { dir: string; before: Set<string> }>()
+/**
+ * Foreground calls waiting for their output file: the folder's files before each started. The folder
+ * itself may not exist yet (seen on 2.1.332: a session's first shell call creates it), then `dir` is unset.
+ */
+const pendingForeground = new Map<string, { dir?: string; before: Set<string>; startedAt: number }>()
+/** A file counts as born after a call if it is no more than this much older than the call (clock and file system differ). */
+const FILE_AGE_SLACK_MS = 2000
 /** A shell call's output file: `b` and eight characters. A subagent's transcript is named otherwise. */
 const SHELL_OUTPUT = /^b[a-z0-9]{8}\.output$/
 
@@ -146,7 +151,7 @@ function learnTasksDir(outputFile: string | undefined): void {
   }
 }
 
-/** The tasks folder: learned, or found under the temporary folder, as `<tmp>/claude…/<cwd slug>/<session>/tasks`. */
+/** The tasks folder: learned, or found under the temporary folder, as `<tmp>/claude…/<project>/<session>/tasks`. */
 async function findTasksDir($: EngineInterface): Promise<string | undefined> {
   if (tasksDir || !sessionInfo) {
     return tasksDir
@@ -167,16 +172,28 @@ async function findTasksDir($: EngineInterface): Promise<string | undefined> {
     }
 
     for (const entry of entries.filter(one => one.kind === 'dir' && one.name.startsWith('claude'))) {
-      const candidate = `${root}/${entry.name}/${slug}/${sessionInfo.id}/tasks`
+      // Earlier versions name a project's folder by its working folder's slug; 2.1.332 names it by a hash
+      // of 16 characters. The session's id is unique: try the slug, then look for it in every project folder.
+      const projects = [slug]
 
       try {
-        if ((await $.fs.stat(candidate)).kind === 'dir') {
-          tasksDir = candidate
-
-          return tasksDir
-        }
+        projects.push(...(await $.fs.list(`${root}/${entry.name}`)).filter(one => one.kind === 'dir' && one.name !== slug).map(one => one.name))
       } catch {
-        // Not this one.
+        // The slug alone, then.
+      }
+
+      for (const project of projects) {
+        const candidate = `${root}/${entry.name}/${project}/${sessionInfo.id}/tasks`
+
+        try {
+          if ((await $.fs.stat(candidate)).kind === 'dir') {
+            tasksDir = candidate
+
+            return tasksDir
+          }
+        } catch {
+          // Not this one.
+        }
       }
     }
   }
@@ -184,12 +201,12 @@ async function findTasksDir($: EngineInterface): Promise<string | undefined> {
   return undefined
 }
 
-/** Shell output files in the tasks folder now. */
-async function shellOutputs($: EngineInterface, dir: string): Promise<Set<string>> {
+/** Shell output files in the tasks folder now, with the time each was last written. */
+async function shellOutputs($: EngineInterface, dir: string): Promise<Map<string, number>> {
   try {
-    return new Set((await $.fs.list(dir)).filter(one => SHELL_OUTPUT.test(one.name)).map(one => one.name))
+    return new Map((await $.fs.list(dir)).filter(one => SHELL_OUTPUT.test(one.name)).map(one => [one.name, one.mtimeMs]))
   } catch {
-    return new Set()
+    return new Map()
   }
 }
 
@@ -213,12 +230,22 @@ async function claimForegroundOutputs($: EngineInterface, list: readonly Track[]
       continue
     }
 
-    const now = await shellOutputs($, pending.dir)
-    const fresh = [...now].find(name => !pending.before.has(name) && !held.has(name))
+    // The folder may have been made by this very call: look for it again.
+    const dir = pending.dir ?? (await findTasksDir($))
+
+    if (!dir) {
+      continue
+    }
+
+    const now = await shellOutputs($, dir)
+    // A folder not known at the start may already hold the files of tasks that ended: only a file born after the call is its own.
+    const isNew = (name: string, writtenAt: number) =>
+      !pending.before.has(name) && !held.has(name) && (pending.dir !== undefined || writtenAt >= pending.startedAt - FILE_AGE_SLACK_MS)
+    const fresh = [...now].find(([name, writtenAt]) => isNew(name, writtenAt))?.[0]
 
     if (fresh) {
       held.add(fresh)
-      patches.set(track.id, { outputFile: `${pending.dir}/${fresh}`, size: -1 })
+      patches.set(track.id, { outputFile: `${dir}/${fresh}`, size: -1 })
       pendingForeground.delete(track.id)
     }
   }
@@ -707,9 +734,11 @@ async function followShell<R extends ShellResult>(
     const dir = await findTasksDir($)
 
     // The files there before this call started: its own is the one that appears next.
-    if (dir) {
-      pendingForeground.set(e.tool_use_id, { dir, before: await shellOutputs($, dir) })
-    }
+    pendingForeground.set(e.tool_use_id, {
+      ...(dir && { dir }),
+      before: new Set(dir ? (await shellOutputs($, dir)).keys() : []),
+      startedAt,
+    })
 
     await update($, tracks, list =>
       upsert(list, {

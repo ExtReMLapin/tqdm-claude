@@ -51,10 +51,10 @@ watches; that folder is git-ignored and must never be committed).
 - Never emit OSC 9;4: Claude Code drives the terminal's progress indicator.
 
 **Code Mode (`CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1`, 2.1.323+)**
-- Code Mode refuses to start while any installed mod hooks `tool.call`,
-  `tool.check`, `tool.run`, `classic.PreToolUse`/`PostToolUse`,
-  `agent.spawn` and a few others, whatever the matcher: a hook limited to
-  `Bash` counts too. `session.append` and `ui.render` don't.
+- Up to 2.1.326 Code Mode refused to start while any installed mod hooked
+  `tool.call`, `agent.spawn` and a few others. Since 2.1.327 it starts (checked
+  on 2.1.332 with this mod loaded, in an interactive session: `claude -p` never
+  starts Code Mode, with or without a mod).
 - In Code Mode, Claude's JavaScript calls Bash itself: `run_in_background` is
   refused ("not available in the async REPL"). Foreground calls still write
   live to `<tasks>/b????????.output`. `session.append` gets the `REPL` row when
@@ -67,6 +67,13 @@ watches; that folder is git-ignored and must never be committed).
   watching the file grow); the API alone says otherwise (`ToolUse.output` is
   undefined while running). We list the folder before the call and claim the
   file that appears next.
+- The tasks folder is `<tmp>/claude/<project>/<session id>/tasks`. `<project>`
+  was the working folder's slug (`C--Users-…`) up to 2.1.326 and is a hash of
+  16 characters on 2.1.332: never compute it, look for the session's id in each
+  project folder. And the folder does not exist when a session's first shell
+  call starts (Claude Code makes it, with the call's file, as the call runs):
+  look for it again when claiming the file, and then take only a file born after
+  the call (`mtimeMs`), as older ones belong to tasks that ended.
 - Subagents' tool calls carry `agentId`: their shells are followed with
   `owner` set, never shown as rows of their own (`isShown`), drawn on the
   subagent's row and track, never notified, and dropped when the subagent
@@ -109,6 +116,12 @@ watches; that folder is git-ignored and must never be committed).
   tests `await clock.advance(0)` after raising them. Notifications are batched
   for 1.5 s: advance past that before checking them.
 - Prove a regression test guards something: revert the fix, see it fail.
+- Interactive behavior (the band, Code Mode, anything `claude -p` does not
+  run) can be driven in a pseudo-terminal: `pywinpty` on Windows. Answer the
+  trust dialog once for the test folder (it starts on "No"), strip OSC titles
+  (they end in ESC `\`, not BEL) before searching the screen, and keep
+  `CLAUDE_CODE_CHILD_SESSION` out of the environment or the session saves no
+  transcript.
 
 **The directory review**
 - README's "What it reads, writes and sends" is what clears the review's data
