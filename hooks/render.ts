@@ -206,7 +206,7 @@ export function figures(bar: Bar): string {
 
 /**
  * Ended well by its exit code, yet its main bar stopped short of its total:
- * alive-progress's `(!)`. It waits for the person, as a failure does.
+ * alive-progress's `(!)`. It stays as long as a failure does.
  */
 export function isShortOfTotal(track: Track): boolean {
   // Only a source that always prints its final state (tqdm, ##progress) can say so: other tools stop
@@ -443,7 +443,7 @@ export function glyph(track: Track, now: number, glyphs: Glyphs = UNICODE): stri
   }
 }
 
-/** Failed and killed first (they wait for the person), then running, newest first, then done. */
+/** Failed and killed first (they are there to be read), then running, newest first, then done. */
 export function ordered(tracks: readonly Track[]): Track[] {
   const rank = (track: Track) => (hasDetailRow(track) ? 0 : track.status === 'running' ? 1 : 2)
 
@@ -515,7 +515,7 @@ export function hasMainRow(track: Track): boolean {
   return track.main !== undefined && (track.status !== 'done' || isShortOfTotal(track))
 }
 
-/** Whether the track waits for the person to dismiss it. */
+/** Whether the track ended badly: it says why, can be dismissed with `[x]`, and lingers longer. */
 export function hasDetailRow(track: Track): boolean {
   return track.status === 'failed' || track.status === 'killed' || isShortOfTotal(track)
 }

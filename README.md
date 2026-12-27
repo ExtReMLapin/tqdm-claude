@@ -39,8 +39,8 @@ makes every background task visible and makes failure loud.
 - **A one-line protocol** for scripts: `##progress step=3/7 label="Train" sub=1840/2400`.
   Claude is told about it, so the scripts it writes report progress.
 - **Indeterminate tasks animate**: a sweeping bar and the latest log line.
-- **Failures stay**: `✗`, the exit code and the error line (Python exceptions,
-  `command not found`...), until you dismiss them. Exit 0 short of the total is
+- **Failures linger**: `✗`, the exit code and the error line (Python exceptions,
+  `command not found`...), for 30 s (`[x]` closes them sooner). Exit 0 short of the total is
   flagged too: `! (!) 45/100`.
 - **Stalls are flagged**: `! no output for 02:10`. **Silence at start** gets a
   hint: output is probably buffered (`python -u`).

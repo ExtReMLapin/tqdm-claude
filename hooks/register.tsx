@@ -48,8 +48,10 @@ const LARGE_OUTPUT_EVERY_MS = 5000
 const NOTIFY_BATCH_MS = 1500
 /** A foreground call shows once it has run this long: quick commands never flicker the band. */
 const FOREGROUND_AFTER_MS = 3000
-/** A task that ended well leaves the band after this long; a failed one stays until dismissed. */
+/** A task that ended well leaves the band after this long. */
 const DONE_LINGER_MS = 8000
+/** One that failed, was stopped or ended short of its total has a line to read: it stays this long, then leaves too. */
+const BAD_END_LINGER_MS = 30_000
 /** A turn with no tool call starting or ending for this long may be stuck. A guess, said as one. */
 const STUCK_MS = 3 * 60_000
 /** `$.fs.read` refuses past 4 MiB. */
@@ -532,7 +534,9 @@ async function poll($: EngineInterface): Promise<void> {
   const declared: string[] = []
 
   for (const track of list.map(one => (patches.has(one.id) ? { ...one, ...patches.get(one.id) } : one))) {
-    if (track.status === 'done' && !isShortOfTotal(track) && now - (track.endedAt ?? now) > DONE_LINGER_MS) {
+    const linger = hasDetailRow(track) ? BAD_END_LINGER_MS : DONE_LINGER_MS
+
+    if (track.status !== 'running' && now - (track.endedAt ?? now) > linger) {
       removed.add(track.id)
     } else if (track.status === 'running' && track.kind !== 'agent' && track.outputFile) {
       const patch = await refresh($, track, now)

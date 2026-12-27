@@ -160,7 +160,7 @@ describe('the band', () => {
     await ui.unmount()
   })
 
-  test('a failure stays with its exit code and error until dismissed', async ($, on) => {
+  test('a failure stays long enough to be read, and can be dismissed sooner', async ($, on) => {
     const { clock, files } = world(on)
 
     await $.tool.call({ tool: 'Bash', command: 'python index.py', description: 'Index docs', run_in_background: true })
@@ -168,7 +168,7 @@ describe('the band', () => {
     await clock.advance(1100)
     await $.session.append(notification('failed', 1))
     await clock.advance(0)
-    await clock.advance(60_000)
+    await clock.advance(20_000)
 
     const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
     const drawn = await texts(ui)
@@ -213,6 +213,31 @@ describe('the band', () => {
     expect(await texts(ui)).not.toContain('Quick job')
     await ui.unmount()
   })
+
+  for (const [name, output, status, exitCode] of [
+    ['a failure', 'make: *** [all] Error 2', 'failed', 2],
+    ['a stopped task', 'listening', 'killed', 143],
+    ['a task that ended short of its total', '##progress step=45/100', 'completed', 0],
+  ] as const) {
+    test(`${name} leaves the band by itself`, async ($, on) => {
+      const { clock, files } = world(on)
+
+      await $.tool.call({ tool: 'Bash', command: 'make', description: 'Build', run_in_background: true })
+      files.set(OUTPUT, output)
+      await clock.advance(1100)
+      await $.session.append(notification(status, exitCode))
+      await clock.advance(0)
+
+      const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+
+      await clock.advance(20_000)
+      expect(await texts(ui)).toContain('Build')
+
+      await clock.advance(15_000)
+      expect(await texts(ui)).not.toContain('Build')
+      await ui.unmount()
+    })
+  }
 
   test('a task that stops writing is flagged as silent', async ($, on) => {
     const { clock, files } = world(on)
